@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged, signOut, type User } from "firebase/auth";
+import { collection, onSnapshot, query } from "firebase/firestore";
 import { toast } from "sonner";
-import { auth } from "../lib/firebase";
+import { auth, db } from "../lib/firebase";
 import { Navbar } from "../components/Navbar";
 import { Sidebar } from "../components/Sidebar";
 import { SidebarProvider } from "../context/SidebarContext";
@@ -20,50 +21,14 @@ interface InventoryItem {
     unitCost: number;
 }
 
-const INITIAL_INVENTORY: InventoryItem[] = [
-    {
-        id: "1",
-        sku: "PEX-A-075",
-        name: '3/4" PEX-A Pipe (100ft Coil)',
-        category: "Pipe & Fittings",
-        qtyOnHand: 6,
-        reorderPoint: 8,
-        unitCost: 64,
-    },
-    {
-        id: "2",
-        sku: "BV-100-BRS",
-        name: '1" Full-Port Brass Ball Valve',
-        category: "Valves & Fixtures",
-        qtyOnHand: 19,
-        reorderPoint: 10,
-        unitCost: 22,
-    },
-    {
-        id: "3",
-        sku: "WH-50-GAS",
-        name: "50-Gal High-Recovery Gas Water Heater",
-        category: "Heaters & Pumps",
-        qtyOnHand: 2,
-        reorderPoint: 3,
-        unitCost: 780,
-    },
-    {
-        id: "4",
-        sku: "PVC-400-SW",
-        name: '4" Schedule 40 DWV Elbow',
-        category: "Pipe & Fittings",
-        qtyOnHand: 34,
-        reorderPoint: 15,
-        unitCost: 7,
-    },
-];
-
 export const OpsDashboard = () => {
     const [user, setUser] = useState<User | null>(null);
     const [activeTab, setActiveTab] = useState<
         "inventory" | "estimates" | "procurement"
     >("inventory");
+    const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
+    const [isLoadingInventory, setIsLoadingInventory] = useState(true);
+    const [inventoryError, setInventoryError] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState("");
     const [onlyLowStock, setOnlyLowStock] = useState(false);
 
@@ -74,9 +39,53 @@ export const OpsDashboard = () => {
         return unsubscribe;
     }, []);
 
+    useEffect(() => {
+        if (!user) {
+            setInventoryItems([]);
+            setInventoryError(null);
+            setIsLoadingInventory(false);
+            return;
+        }
+
+        setIsLoadingInventory(true);
+        setInventoryError(null);
+
+        const inventoryQuery = query(collection(db, "inventory"));
+        const unsubscribe = onSnapshot(
+            inventoryQuery,
+            (snapshot) => {
+                const rows: InventoryItem[] = snapshot.docs.map((docSnap) => {
+                    const data = docSnap.data();
+                    return {
+                        id: docSnap.id,
+                        sku: String(data.sku ?? ""),
+                        name: String(data.name ?? ""),
+                        category: (data.category ??
+                            "Pipe & Fittings") as InventoryItem["category"],
+                        qtyOnHand: Number(data.qtyOnHand ?? 0),
+                        reorderPoint: Number(data.reorderPoint ?? 0),
+                        unitCost: Number(data.unitCost ?? 0),
+                    };
+                });
+                rows.sort((a, b) => a.sku.localeCompare(b.sku));
+                setInventoryItems(rows);
+                setInventoryError(null);
+                setIsLoadingInventory(false);
+            },
+            (error) => {
+                console.error("Firestore inventory listener error:", error);
+                setInventoryError(`${error.code}: ${error.message}`);
+                toast.error("Failed to load inventory from Firestore");
+                setIsLoadingInventory(false);
+            }
+        );
+
+        return unsubscribe;
+    }, [user]);
+
     const filteredItems = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
-        return INITIAL_INVENTORY.filter((item) => {
+        return inventoryItems.filter((item) => {
             const matchesQuery =
                 !q ||
                 item.name.toLowerCase().includes(q) ||
@@ -85,20 +94,18 @@ export const OpsDashboard = () => {
             const matchesStock = !onlyLowStock || item.qtyOnHand <= item.reorderPoint;
             return matchesQuery && matchesStock;
         });
-    }, [searchQuery, onlyLowStock]);
+    }, [inventoryItems, searchQuery, onlyLowStock]);
 
     const reorderItems = useMemo(() => {
-        return INITIAL_INVENTORY.filter(
-            (item) => item.qtyOnHand <= item.reorderPoint
-        );
-    }, []);
+        return inventoryItems.filter((item) => item.qtyOnHand <= item.reorderPoint);
+    }, [inventoryItems]);
 
     const totalInventoryValue = useMemo(() => {
-        return INITIAL_INVENTORY.reduce(
+        return inventoryItems.reduce(
             (sum, item) => sum + item.qtyOnHand * item.unitCost,
             0
         );
-    }, []);
+    }, [inventoryItems]);
 
     const handleSignOut = async () => {
         try {
@@ -148,18 +155,18 @@ export const OpsDashboard = () => {
                             </div>
 
                             <div className="flex items-center gap-3">
+                <span className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-mono text-stone-300">
+                  Stock Value:{" "}
+                    <strong className="text-emerald-400">
+                    ${totalInventoryValue.toLocaleString()}
+                  </strong>
+                </span>
                                 <span className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-mono text-stone-300">
-                                    Stock Value:{" "}
-                                    <strong className="text-emerald-400">
-                                        ${totalInventoryValue.toLocaleString()}
-                                    </strong>
-                                </span>
-                                <span className="px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-mono text-stone-300">
-                                    Low Stock:{" "}
+                  Low Stock:{" "}
                                     <strong className="text-amber-400">
-                                        {reorderItems.length}
-                                    </strong>
-                                </span>
+                    {reorderItems.length}
+                  </strong>
+                </span>
                             </div>
                         </div>
 
@@ -183,7 +190,9 @@ export const OpsDashboard = () => {
                                                 : "bg-white/5 text-stone-300 border-white/10 hover:bg-white/10"
                                         }`}
                                     >
-                                        {onlyLowStock ? "Showing Reorder Alerts" : "Filter Low Stock"}
+                                        {onlyLowStock
+                                            ? "Showing Reorder Alerts"
+                                            : "Filter Low Stock"}
                                     </button>
                                 </div>
 
@@ -202,50 +211,74 @@ export const OpsDashboard = () => {
                                         </tr>
                                         </thead>
                                         <tbody className="divide-y divide-white/5 text-sm">
-                                        {filteredItems.map((item) => {
-                                            const isLow = item.qtyOnHand <= item.reorderPoint;
-                                            return (
-                                                <tr key={item.id} className="hover:bg-white/[0.02]">
-                                                    <td className="py-3.5 pr-4 font-mono text-xs text-emerald-400">
-                                                        {item.sku}
-                                                    </td>
-                                                    <td className="py-3.5 pr-4 font-medium text-white">
-                                                        {item.name}
-                                                    </td>
-                                                    <td className="py-3.5 pr-4 text-stone-400">
-                                                        {item.category}
-                                                    </td>
-                                                    <td className="py-3.5 pr-4">
-                                                        <Badge
-                                                            variant="outline"
-                                                            className={`px-2.5 py-1 rounded-lg text-xs font-mono font-semibold ${
-                                                                isLow
-                                                                    ? "bg-amber-500/15 text-amber-300 border-amber-400/30"
-                                                                    : "bg-emerald-500/10 text-emerald-300 border-emerald-400/20"
-                                                            }`}
-                                                        >
-                                                            {item.qtyOnHand}
-                                                        </Badge>
-                                                    </td>
-                                                    <td className="py-3.5 pr-4 font-mono text-xs text-stone-400">
-                                                        {item.reorderPoint}
-                                                    </td>
-                                                    <td className="py-3.5 text-right font-mono text-stone-200">
-                                                        ${item.unitCost}
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                        {filteredItems.length === 0 && (
+                                        {isLoadingInventory && (
                                             <tr>
                                                 <td
                                                     colSpan={6}
-                                                    className="py-8 text-center text-sm text-stone-400"
+                                                    className="py-8 text-center text-sm font-mono text-stone-400"
                                                 >
-                                                    No parts match your current filter.
+                                                    Loading inventory from Firestore...
                                                 </td>
                                             </tr>
                                         )}
+                                        {!isLoadingInventory && inventoryError && (
+                                            <tr>
+                                                <td
+                                                    colSpan={6}
+                                                    className="py-8 text-center text-sm font-mono text-rose-400"
+                                                >
+                                                    Firestore listener error: {inventoryError}
+                                                </td>
+                                            </tr>
+                                        )}
+                                        {!isLoadingInventory &&
+                                            !inventoryError &&
+                                            filteredItems.map((item) => {
+                                                const isLow = item.qtyOnHand <= item.reorderPoint;
+                                                return (
+                                                    <tr key={item.id} className="hover:bg-white/[0.02]">
+                                                        <td className="py-3.5 pr-4 font-mono text-xs text-emerald-400">
+                                                            {item.sku}
+                                                        </td>
+                                                        <td className="py-3.5 pr-4 font-medium text-white">
+                                                            {item.name}
+                                                        </td>
+                                                        <td className="py-3.5 pr-4 text-stone-400">
+                                                            {item.category}
+                                                        </td>
+                                                        <td className="py-3.5 pr-4">
+                                                            <Badge
+                                                                variant="outline"
+                                                                className={`px-2.5 py-1 rounded-lg text-xs font-mono font-semibold ${
+                                                                    isLow
+                                                                        ? "bg-amber-500/15 text-amber-300 border-amber-400/30"
+                                                                        : "bg-emerald-500/10 text-emerald-300 border-emerald-400/20"
+                                                                }`}
+                                                            >
+                                                                {item.qtyOnHand}
+                                                            </Badge>
+                                                        </td>
+                                                        <td className="py-3.5 pr-4 font-mono text-xs text-stone-400">
+                                                            {item.reorderPoint}
+                                                        </td>
+                                                        <td className="py-3.5 text-right font-mono text-stone-200">
+                                                            ${item.unitCost}
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        {!isLoadingInventory &&
+                                            !inventoryError &&
+                                            filteredItems.length === 0 && (
+                                                <tr>
+                                                    <td
+                                                        colSpan={6}
+                                                        className="py-8 text-center text-sm text-stone-400"
+                                                    >
+                                                        No parts match your current filter.
+                                                    </td>
+                                                </tr>
+                                            )}
                                         </tbody>
                                     </table>
                                 </div>
@@ -272,12 +305,12 @@ export const OpsDashboard = () => {
                                         >
                                             <div>
                                                 <div className="flex items-center gap-2.5">
-                                                    <span className="font-mono text-xs text-emerald-400">
-                                                        {item.sku}
-                                                    </span>
+                          <span className="font-mono text-xs text-emerald-400">
+                            {item.sku}
+                          </span>
                                                     <span className="font-medium text-white">
-                                                        {item.name}
-                                                    </span>
+                            {item.name}
+                          </span>
                                                 </div>
                                                 <p className="text-xs font-mono text-stone-400 mt-1">
                                                     On Hand: {item.qtyOnHand} / Reorder Point:{" "}
