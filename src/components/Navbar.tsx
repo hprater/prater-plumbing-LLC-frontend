@@ -15,7 +15,7 @@ export const Navbar = ({
                        }: NavbarProps) => {
     const tabs: Array<{ id: 'inventory' | 'estimates' | 'procurement'; label: string }> = [
         { id: 'inventory', label: 'Inventory' },
-        { id: 'estimates', label: 'Estimates' },
+        { id: 'estimates', label: 'Company Agent' },
         { id: 'procurement', label: 'Procurement' },
     ];
 
@@ -26,8 +26,8 @@ export const Navbar = ({
                     <Wrench className="w-4 h-4 text-emerald-400" />
                 </div>
                 <span className="font-bold tracking-tight text-xl text-white font-sans">
-          Prater <span className="text-emerald-400 font-semibold">Plumbing LLC</span>
-        </span>
+                    Prater <span className="text-emerald-400 font-semibold">Plumbing LLC</span>
+                </span>
             </div>
 
             <nav className="hidden md:flex items-center gap-2">
@@ -36,6 +36,7 @@ export const Navbar = ({
                     return (
                         <button
                             key={tab.id}
+                            type="button"
                             onClick={() => onTabChange(tab.id)}
                             className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all ${
                                 isActive
@@ -59,12 +60,13 @@ export const Navbar = ({
 
                 {userEmail && (
                     <span className="hidden xl:inline text-xs font-mono text-stone-400">
-            {userEmail}
-          </span>
+                        {userEmail}
+                    </span>
                 )}
 
                 {onSignOut && (
                     <button
+                        type="button"
                         onClick={onSignOut}
                         className="px-4 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all flex items-center gap-2"
                     >
